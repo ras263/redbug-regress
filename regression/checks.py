@@ -1,4 +1,6 @@
-"""Регрессионные проверки реализованного REST-метода MagicSearch."""
+"""Регрессионные проверки реализованных REST-методов."""
+
+import datetime
 
 from .client import NetworkError
 
@@ -241,4 +243,137 @@ def run_magicsearch_checks(client, method, skip_data=False):
             _data_company_check(method, client, "Ромашка")
         )
 
+    return results
+
+
+def _register_error_check(method, client, name, payload, expected_text_part):
+    """Проверяет отсутствие обязательного параметра: HTTP 200 и type=error.
+
+    Метод doRegister возвращает ошибки с HTTP-кодом 200 и маркером
+    {"type": "error", "message": ...}, в отличие от magicsearch (коды 4xx).
+    """
+    try:
+        resp = method.raw(client, payload)
+    except NetworkError as exc:
+        return _fail(name, str(exc), expected_text_part, "NETWORK_ERROR")
+    if resp.status_code != 200:
+        return _fail(name, "Неверный HTTP-статус", 200, resp.status_code)
+    try:
+        body = resp.json()
+    except ValueError as exc:
+        return _fail(name, str(exc), 200, resp.status_code)
+    expected_type = "error"
+    actual_type = body.get("type")
+    if actual_type != expected_type:
+        return _fail(name, "Неверный type ответа", expected_type, actual_type)
+    message = body.get("message")
+    if not isinstance(message, str) or not message:
+        return _fail(name, "Пустое поле message", "непустая строка", message)
+    if expected_text_part not in message:
+        return _fail(
+            name,
+            "message не содержит ожидаемый фрагмент",
+            expected_text_part,
+            message,
+        )
+    return _pass(
+        name,
+        "HTTP %s, type=error, message содержит %r" % (resp.status_code, expected_text_part),
+        200,
+        resp.status_code,
+    )
+
+
+def run_doregister_checks(client, method, skip_data=False):
+    """Выполняет набор проверок метода doRegister и возвращает список CheckResult.
+
+    Регистрация создаёт данные на общем стенде (пользователя с уникальными
+    email и ФИО), поэтому все проверки помечены как данные-зависимые:
+    повторный прогон использует новые уникальные email/имя и не конфликтует
+    с уже созданными пользователями.
+    """
+    results = []
+    ts = datetime.datetime.now().strftime("%Y%m%d%H%M%S%f")
+    unique_email = "reg_%d@mail.com" % int(datetime.datetime.now().timestamp() * 1000)
+    unique_name = "Рег %s" % ts
+    password = "1"
+
+    results.append(
+        _register_error_check(
+            method, client,
+            "doRegister: без email возвращает ошибку",
+            {"name": unique_name, "password": password},
+            "email",
+        )
+    )
+    results.append(
+        _register_error_check(
+            method, client,
+            "doRegister: без name возвращает ошибку",
+            {"email": unique_email, "password": password},
+            "name",
+        )
+    )
+    results.append(
+        _register_error_check(
+            method, client,
+            "doRegister: без password возвращает ошибку",
+            {"email": unique_email, "name": unique_name},
+            "password",
+        )
+    )
+
+    data_check_name = "Регистрация нового пользователя (данные-зависимая проверка)"
+    try:
+        reg_result = method.register(client, unique_email, unique_name, password)
+    except NetworkError as exc:
+        results.append(
+            _fail(data_check_name, str(exc), 200, "NETWORK_ERROR", data_dependent=True)
+        )
+        return results
+    if reg_result.status_code != 200:
+        results.append(
+            _fail(data_check_name, "Неверный HTTP-статус", 200, reg_result.status_code,
+                  data_dependent=True)
+        )
+        return results
+    try:
+        body = reg_result.json()
+    except ValueError as exc:
+        results.append(
+            _fail(data_check_name, str(exc), 200, reg_result.status_code, data_dependent=True)
+        )
+        return results
+    if not isinstance(body, dict):
+        results.append(
+            _fail(data_check_name, "Тело ответа не JSON-объект", "object",
+                  type(body).__name__, data_dependent=True)
+        )
+        return results
+    required = ("email", "name", "avatar", "birthday", "password")
+    missing = [f for f in required if f not in body]
+    if missing:
+        results.append(
+            _fail(data_check_name,
+                  "Нет обязательных полей ответа: %s" % ", ".join(missing),
+                  ",".join(required), ",".join(sorted(body.keys())), data_dependent=True)
+        )
+        return results
+    if body.get("email") != unique_email:
+        results.append(
+            _fail(data_check_name, "email ответа не совпадает с отправленным",
+                  unique_email, body.get("email"), data_dependent=True)
+        )
+        return results
+    if not isinstance(body.get("birthday"), int):
+        results.append(
+            _fail(data_check_name, "birthday не число", "int", body.get("birthday"),
+                  data_dependent=True)
+        )
+        return results
+    results.append(
+        _pass(data_check_name,
+              "HTTP 200, email=%s, name=%r" % (unique_email, unique_name),
+              200, reg_result.status_code, data_dependent=True)
+    )
     return results
