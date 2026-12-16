@@ -4,7 +4,7 @@ import datetime
 import json
 import os
 
-from .checks import run_magicsearch_checks
+from .checks import run_doregister_checks, run_magicsearch_checks
 from .client import BASE_URL, Client, NetworkError
 from .methods import get_methods
 
@@ -36,11 +36,15 @@ def run_regression(base_url=BASE_URL, skip_data=False, timeout=30):
     client = Client(base_url=base_url, timeout=timeout)
     methods = get_methods()
     magicsearch = next(m for m in methods if m.name == "magicsearch")
+    doregister = next(m for m in methods if m.name == "doRegister")
 
     checks = run_magicsearch_checks(client, magicsearch, skip_data=skip_data)
+    checks += run_doregister_checks(client, doregister, skip_data=skip_data)
     stubs = []
+    implemented = []
     for method in methods:
         if method.implemented:
+            implemented.append(method)
             continue
         result = method.execute(client)
         stubs.append(StubEntry(method, result.message))
@@ -51,13 +55,16 @@ def run_regression(base_url=BASE_URL, skip_data=False, timeout=30):
         "service": "users.bugred.ru",
         "base_url": base_url,
         "generated_at": datetime.datetime.now().isoformat(timespec="seconds"),
-        "implemented_method": {
-            "name": magicsearch.name,
-            "http_method": magicsearch.http_method,
-            "path": magicsearch.path,
-            "doc_url": magicsearch.doc_url,
-            "description": magicsearch.description,
-        },
+        "implemented_methods": [
+            {
+                "name": m.name,
+                "http_method": m.http_method,
+                "path": m.path,
+                "doc_url": m.doc_url,
+                "description": m.description,
+            }
+            for m in implemented
+        ],
         "summary": {
             "passed": passed,
             "failed": failed,
@@ -73,10 +80,11 @@ def render_text(report):
     lines = []
     lines.append("Регресс-тест users.bugred.ru")
     lines.append("Сервис: %s" % report["base_url"])
-    impl = report["implemented_method"]
-    lines.append("Реализованный метод: %s %s (%s)" % (impl["http_method"], impl["path"], impl["name"]))
+    for impl in report["implemented_methods"]:
+        lines.append("Реализованный метод: %s %s (%s)"
+                     % (impl["http_method"], impl["path"], impl["name"]))
     lines.append("")
-    lines.append("Проверки метода magicsearch:")
+    lines.append("Проверки:")
     for check in report["checks"]:
         lines.append("  [%s] %s — %s" % (check["status"], check["name"], check["details"]))
     lines.append("")
@@ -96,16 +104,19 @@ def render_text(report):
 
 
 def render_markdown(report):
-    impl = report["implemented_method"]
     lines = [
         "# Отчёт о регресс-тесте users.bugred.ru",
         "",
         "- Дата: %s" % report["generated_at"],
         "- Сервис: %s" % report["base_url"],
-        "- Реализованный метод: `%s %s` (%s), документация: %s"
-        % (impl["http_method"], impl["path"], impl["name"], impl["doc_url"]),
         "",
-        "## Проверки magicsearch",
+    ]
+    for impl in report["implemented_methods"]:
+        lines.append("- Реализованный метод: `%s %s` (%s), документация: %s"
+                     % (impl["http_method"], impl["path"], impl["name"], impl["doc_url"]))
+    lines += [
+        "",
+        "## Проверки",
         "",
         "| Статус | Проверка | Детали | Ожидалось | Факт |",
         "| --- | --- | --- | --- | --- |",

@@ -3,9 +3,9 @@
 import json
 import unittest
 
-from regression.checks import run_magicsearch_checks
+from regression.checks import run_doregister_checks, run_magicsearch_checks
 from regression.client import ApiResponse
-from regression.methods import MagicSearchMethod, get_methods
+from regression.methods import DoRegisterMethod, MagicSearchMethod, get_methods
 
 
 class FakeHttpClient:
@@ -66,16 +66,45 @@ def fake_magicsearch_handler(path, payload):
     return make_response(status, body)
 
 
+def fake_doregister_handler(path, payload):
+    if "email" not in payload:
+        return make_response(200, {
+            "type": "error",
+            "message": "Параметр email является обязательным!",
+        })
+    if "name" not in payload:
+        return make_response(200, {
+            "type": "error",
+            "message": "Параметр name является обязательным!",
+        })
+    if "password" not in payload:
+        return make_response(200, {
+            "type": "error",
+            "message": "Параметр password является обязательным!",
+        })
+    return make_response(200, {
+        "name": payload["name"],
+        "avatar": "http://users.bugred.ru//tmp/default_avatar.jpg",
+        "password": "4dff4ea340f0a823f15d3f4f01ab62eae0e5da579ccb851f8d",
+        "birthday": 0,
+        "email": payload["email"],
+        "gender": "",
+        "date_start": 0,
+        "hobby": "",
+    })
+
+
 class MethodRegistryTest(unittest.TestCase):
     def test_magicsearch_implemented_and_others_stubbed(self):
         methods = get_methods()
         implemented = [m for m in methods if m.implemented]
         stubs = [m for m in methods if not m.implemented]
-        self.assertEqual([m.name for m in implemented], ["magicsearch"])
+        self.assertEqual(sorted(m.name for m in implemented),
+                         ["doRegister", "magicsearch"])
         self.assertEqual(
             sorted(m.name for m in stubs),
             sorted([
-                "doRegister", "CreateCompany", "CreateUser",
+                "CreateCompany", "CreateUser",
                 "CreateUserWithTasks", "AddAvatar", "DeleteAvatar",
             ]),
         )
@@ -83,10 +112,10 @@ class MethodRegistryTest(unittest.TestCase):
     def test_stub_does_not_call_network(self):
         handlers_called = []
         client = FakeHttpClient(lambda path, payload: handlers_called.append(path) or make_response(200, {}))
-        stub = next(m for m in get_methods() if m.name == "doRegister")
+        stub = next(m for m in get_methods() if m.name == "CreateCompany")
         result = stub.execute(client)
         self.assertEqual(result.status, "STUB")
-        self.assertIn("doRegister", result.message)
+        self.assertIn("CreateCompany", result.message)
         self.assertEqual(handlers_called, [])
 
 
@@ -127,6 +156,48 @@ class MagicSearchChecksTest(unittest.TestCase):
         self.assertTrue(all(not c.data_dependent for c in checks))
         checks_with_data = run_magicsearch_checks(client, MagicSearchMethod(), skip_data=False)
         self.assertTrue(any(c.data_dependent for c in checks_with_data))
+
+
+class DoRegisterChecksTest(unittest.TestCase):
+    def test_all_checks_pass_on_fake_api(self):
+        client = FakeHttpClient(fake_doregister_handler)
+        checks = run_doregister_checks(client, DoRegisterMethod())
+        self.assertEqual(len(checks), 4)
+        failed = [c.name for c in checks if c.status != "PASS"]
+        self.assertEqual(failed, [])
+        self.assertEqual(len(client.calls), 4)
+
+    def test_missing_email_is_detected_as_fail(self):
+        def handler(path, payload):
+            if "email" not in payload:
+                return make_response(200, {"type": "ok", "message": "не про ту ошибку"})
+            return fake_doregister_handler(path, payload)
+
+        client = FakeHttpClient(handler)
+        checks = run_doregister_checks(client, DoRegisterMethod())
+        failed = [c for c in checks if c.status == "FAIL"]
+        self.assertTrue(any("email" in c.name for c in failed))
+
+    def test_wrong_success_http_status_is_detected(self):
+        def handler(path, payload):
+            return make_response(500, {"name": "x"})
+
+        client = FakeHttpClient(handler)
+        checks = run_doregister_checks(client, DoRegisterMethod())
+        failed = [c for c in checks if c.status == "FAIL"]
+        self.assertTrue(any("Регистрация" in c.name for c in failed))
+
+    def test_missing_success_field_is_detected(self):
+        def handler(path, payload):
+            return make_response(200, {
+                "name": payload.get("name"),
+                "email": payload.get("email"),
+            })
+
+        client = FakeHttpClient(handler)
+        checks = run_doregister_checks(client, DoRegisterMethod())
+        failed = [c for c in checks if c.status == "FAIL"]
+        self.assertTrue(any("Регистрация" in c.name for c in failed))
 
 
 if __name__ == "__main__":

@@ -43,6 +43,38 @@ class StubMethod:
         )
 
 
+class DoRegisterMethod:
+    """Полная реализация REST-метода POST /tasks/rest/doregister."""
+
+    implemented = True
+    name = "doRegister"
+    http_method = "POST"
+    path = "/tasks/rest/doregister"
+    doc_url = DOC_BASE + "592674928/doRegister"
+    description = "Регистрация пользователя"
+
+    def register(self, client, email, name, password):
+        return self._post(client, {
+            "email": email,
+            "name": name,
+            "password": password,
+        })
+
+    def raw(self, client, payload):
+        return self._post(client, payload)
+
+    def _post(self, client, payload):
+        try:
+            return client.post_json(self.path, payload)
+        except NetworkError:
+            raise
+        except ValueError:
+            raise
+
+    def execute(self, client, **params):
+        return self.register(client, **params)
+
+
 class MagicSearchMethod:
     """Полная реализация REST-метода POST /tasks/rest/magicsearch."""
 
@@ -85,11 +117,7 @@ class MagicSearchMethod:
 
 METHODS = [
     MagicSearchMethod(),
-    StubMethod(
-        "doRegister", "POST", "/tasks/rest/doregister",
-        DOC_BASE + "592674928/doRegister",
-        "Регистрация пользователя",
-    ),
+    DoRegisterMethod(),
     StubMethod(
         "CreateCompany", "POST", "/tasks/rest/createcompany",
         DOC_BASE + "913014803/CreateCompany",
