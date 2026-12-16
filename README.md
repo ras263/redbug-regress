@@ -26,13 +26,74 @@
 
 ## Запуск
 
+### Настройка локального окружения
+
+Приложение использует только стандартную библиотеку Python — устанавливать внешние пакеты не нужно. Достаточно Python 3.9+ (проверено на 3.9 и 3.13; в `pyproject.toml` указан `requires-python >= 3.13`).
+
+Сначала получите проект и перейдите в его папку (после клонирования из GitHub она называется `redbug-regress`):
+
 ```bash
-cd users-bugred-regression
+git clone git@github.com:ras263/redbug-regress.git
+cd redbug-regress
+```
+
+#### macOS
+
+1. Проверьте Python: `python3 --version`. Если Python не установлен, установите его с [python.org](https://www.python.org/downloads/) или через Homebrew: `brew install python`.
+2. Создайте и активируйте виртуальное окружение (рекомендуется, хотя приложение работает и без него):
+   ```bash
+   python3 -m venv .venv
+   source .venv/bin/activate
+   ```
+3. Проверьте, что используется Python из окружения: `which python` и `python --version`.
+4. Выход из окружения: `deactivate`.
+
+#### Windows (PowerShell)
+
+1. Проверьте Python: `py --version` (или `python --version`). Если Python не установлен, установите его с [python.org](https://www.python.org/downloads/), отметив при установке «Add python.exe to PATH».
+2. Создайте и активируйте виртуальное окружение (рекомендуется):
+   ```powershell
+   py -m venv .venv
+   .venv\Scripts\Activate.ps1
+   ```
+   Если PowerShell запрещает запуск скриптов, разрешите его для текущей сессии: `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`, либо используйте командную строку `cmd` и активацию `.venv\Scripts\activate.bat`.
+3. Проверьте, что используется Python из окружения: `python --version` (в активированном окружении — версия 3.13).
+4. Выход из окружения: `deactivate`.
+
+#### Вариант с uv (macOS и Windows)
+
+Если установлен [uv](https://docs.astral.sh/uv/getting-started/installation/), окружение и нужная версия Python создаются одной командой (команды одинаковы для macOS и Windows):
+
+```bash
+uv sync
+uv run python main.py
+```
+
+`uv` создаст `.venv` по `pyproject.toml` и `uv.lock`; внешние зависимости не загружаются.
+
+### Команды запуска
+
+Команды выполняются из папки проекта (после клонирования — `redbug-regress`, при локальной разработке — `users-bugred-regression`).
+
+**macOS / Linux (в активированном окружении):**
+
+```bash
 python3 main.py                  # полный прогон с реальными запросами к users.bugred.ru
 python3 main.py --skip-data      # без проверки, зависящей от данных стенда
 python3 main.py --report-dir reports
 python3 -m unittest discover -s tests -v   # офлайн-тесты логики
 ```
+
+**Windows (в активированном окружении PowerShell/cmd):**
+
+```powershell
+python main.py                   # полный прогон с реальными запросами к users.bugred.ru
+python main.py --skip-data       # без проверки, зависящей от данных стенда
+python main.py --report-dir reports
+python -m unittest discover -s tests -v    # офлайн-тесты логики
+```
+
+Если виртуальное окружение не активировано и используется `uv`: `uv run python main.py` и `uv run python -m unittest discover -s tests -v`.
 
 Код возврата: `0` — все проверки PASS, `1` — есть FAIL, `2` — ошибка запуска.
 
